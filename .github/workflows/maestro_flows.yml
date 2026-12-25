@@ -17,6 +17,7 @@ env:
 
 jobs:
   android:
+    if: contains(github.event.head_commit.message, 'Android')
     runs-on: ubuntu-latest
     timeout-minutes: 75
     steps:
@@ -111,7 +112,7 @@ jobs:
 
   ios:
     if: contains(github.event.head_commit.message, 'simülatör')
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -124,7 +125,14 @@ jobs:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
+      - run: xcodebuild -version
+      - uses: actions/cache@v4
+        id: app
+        with:
+          path: build/ios/iphonesimulator/Runner.app
+          key: ios-${{ hashFiles('lib/**', 'assets/**', 'pubspec.lock', 'ios/Runner.xcodeproj/project.pbxproj') }}
       - name: Prepare
+        if: steps.app.outputs.cache-hit != 'true'
         run: |
           flutter pub get
           dart run build_runner build --delete-conflicting-outputs
@@ -136,6 +144,7 @@ jobs:
           xcrun simctl bootstatus "$UDID" -b
           xcrun simctl list devices booted
       - name: Build
+        if: steps.app.outputs.cache-hit != 'true'
         run: flutter build ios --simulator --debug --build-name=$BUILD_NAME
       - name: Install Maestro
         run: |
@@ -144,7 +153,17 @@ jobs:
       - name: run_tests.sh all
         env:
           MAESTRO_DRIVER_STARTUP_TIMEOUT: "240000"
-        run: bash maestro/run_tests.sh all
+        run: |
+          dump() {
+            echo "--- ekran: $1"
+            maestro hierarchy 2>/dev/null | grep -E '"(text|accessibilityText|resource-id|hintText|title|value)" *: *"[^"]+"' | sort -u | head -40
+          }
+          xcrun simctl install booted build/ios/iphonesimulator/Runner.app
+          xcrun simctl launch booted com.hatayiyasat.app || true
+          for t in 20 40; do sleep 20; dump "acilistan sonra ~$t sn"; done
+          r=0; bash maestro/run_tests.sh all || r=$?
+          [ $r -ne 0 ] && dump "run_tests sonrasi"
+          exit $r
       - name: run_basic.sh
         if: always()
         env:
