@@ -1,0 +1,142 @@
+name: Maestro Flows
+
+# Yalnizca bu fork'taki test dali icin. PR'a dahil degildir.
+on:
+  push:
+    branches: ["test/maestro-akislari"]
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: 3.44.9
+  MAESTRO_VERSION: 2.12.1
+  MAESTRO_CLI_NO_ANALYTICS: "1"
+  # Uzak "version" ayari zorunlu guncelleme ekranini acmasin diye yuksek surum
+  BUILD_NAME: 99.9.9
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: Prepare
+        run: |
+          flutter pub get
+          dart run build_runner build --delete-conflicting-outputs
+          dart run easy_localization:generate -O lib/product/init/language -f keys -o locale_keys.g.dart --source-dir assets/translations
+      - name: Build
+        run: flutter build apk --debug --target-platform android-x64 --build-name=$BUILD_NAME
+      - name: Install Maestro
+        run: |
+          curl -fsSL https://get.maestro.mobile.dev | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Main flows for comparison
+        run: |
+          git fetch --depth 1 https://github.com/VB-CORE/hatayi_yasat main
+          mkdir -p /tmp/main && git archive FETCH_HEAD maestro | tar -x -C /tmp/main
+      - name: Write runner
+        run: |
+          cat > /tmp/run_flows.sh <<'EOF'
+          adb install -r build/app/outputs/flutter-apk/app-debug.apk
+          mkdir -p out; fail=0
+          run() { # etiket dosya zorunlu
+            if maestro test "$2" --format junit --output "out/$1.xml" --debug-output "out/debug-$1"; then r=PASS; else r=FAIL; [ "$3" = 1 ] && fail=1; fi
+            adb exec-out screencap -p > "out/$1.png"
+            echo "$r $1" | tee -a out/summary.txt
+          }
+          run branch-regression-basic maestro/flows/regression/basic_test.yaml 1
+          run branch-smoke maestro/flows/regression/smoke_tests.yaml 1
+          run branch-core maestro/flows/core/app_launch.yaml 1
+          run main-smoke /tmp/main/maestro/flows/regression/smoke_tests.yaml 0
+          run main-basic /tmp/main/maestro/flows/regression/basic_test.yaml 0
+          adb logcat -d -t 3000 > out/logcat.txt
+          cat out/summary.txt >> "$GITHUB_STEP_SUMMARY"
+          exit $fail
+          EOF
+      - name: Run flows
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: bash /tmp/run_flows.sh
+        env:
+          PLATFORM: android
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: maestro-android
+          path: out/
+
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - name: Prepare
+        run: |
+          flutter pub get
+          dart run build_runner build --delete-conflicting-outputs
+          dart run easy_localization:generate -O lib/product/init/language -f keys -o locale_keys.g.dart --source-dir assets/translations
+      - name: Boot simulator
+        run: |
+          UDID=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | test("iOS")) | .value[] | select(.name | test("^iPhone"))] | last | .udid')
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl list devices booted
+      - name: Build
+        run: flutter build ios --simulator --debug --build-name=$BUILD_NAME
+      - name: Install Maestro
+        run: |
+          curl -fsSL https://get.maestro.mobile.dev | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      - name: run_tests.sh all
+        env:
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: "240000"
+        run: bash maestro/run_tests.sh all
+      - name: run_basic.sh
+        if: always()
+        env:
+          MAESTRO_DRIVER_STARTUP_TIMEOUT: "240000"
+        run: cd maestro && ./run_basic.sh
+      - name: Collect
+        if: always()
+        run: |
+          mkdir -p out
+          cp -R maestro/test-reports out/ || true
+          cp -R ~/.maestro/tests out/debug || true
+          find . -name '*.png' -path '*maestro*' -not -path './build/*' -not -path './out/*' -exec cp {} out/ \; || true
+          xcrun simctl io booted screenshot out/last.png || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: maestro-ios
+          path: out/
