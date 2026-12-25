@@ -88,11 +88,13 @@ jobs:
           sleep 60 # Play servisleri ilk acilista cihazi yoruyor
           adb logcat -c
           adb shell am start -W -n com.hatayiyasat.app/.MainActivity || adb shell monkey -p com.hatayiyasat.app 1
-          for t in 15 30 45; do sleep 15; dump "acilistan sonra ~$t sn"; done
+          for t in 15 30; do sleep 15; dump "acilistan sonra ~$t sn"; done
           log "elle acilis"
           run branch-regression-basic maestro/flows/regression/basic_test.yaml 1
           run branch-smoke maestro/flows/regression/smoke_tests.yaml 1
           run branch-core maestro/flows/core/app_launch.yaml 1
+          adb shell pm clear com.hatayiyasat.app
+          run branch-smoke-temiz-kurulum maestro/flows/regression/smoke_tests.yaml 1
           run main-smoke /tmp/main/maestro/flows/regression/smoke_tests.yaml 0
           run main-basic /tmp/main/maestro/flows/regression/basic_test.yaml 0
           adb logcat -d -t 3000 > out/logcat.txt
