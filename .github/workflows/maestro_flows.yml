@@ -31,7 +31,7 @@ jobs:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         id: apk
         with:
           path: build/app/outputs/flutter-apk/app-debug.apk
@@ -45,6 +45,11 @@ jobs:
       - name: Build
         if: steps.apk.outputs.cache-hit != 'true'
         run: flutter build apk --debug --target-platform android-x64 --build-name=$BUILD_NAME
+      - uses: actions/cache/save@v4
+        if: steps.apk.outputs.cache-hit != 'true'
+        with:
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          key: ${{ steps.apk.outputs.cache-primary-key }}
       - name: Install Maestro
         run: |
           curl -fsSL https://get.maestro.mobile.dev | bash
@@ -76,8 +81,11 @@ jobs:
           }
           log() {
             echo "--- logcat: $1"
-            adb logcat -d | grep -E ' flutter |AndroidRuntime|Firebase|RemoteConfig|GooglePlayServices|GoogleApi|ANR in|lowmemory' | grep -viE 'secret|token' | tail -60 | cut -c1-300
+            adb logcat -d | grep -E ' flutter *:|Firestore|FirebaseAppCheck|AppCheck|RemoteConfig|ANR in|FATAL' | grep -vE '┌|└|├|#[0-9] ' | sed -E 's/[A-Za-z0-9_-]{32,}|[0-9a-fA-F]{8}-[0-9a-fA-F-]{27}/<gizli>/g' | tail -50 | cut -c1-400
           }
+          adb shell ping -c 2 firestore.googleapis.com | tail -3
+          adb shell setprop log.tag.Firestore DEBUG
+          sleep 60 # Play servisleri ilk acilista cihazi yoruyor
           adb logcat -c
           adb shell am start -W -n com.hatayiyasat.app/.MainActivity || adb shell monkey -p com.hatayiyasat.app 1
           for t in 15 30 45; do sleep 15; dump "acilistan sonra ~$t sn"; done
@@ -126,7 +134,7 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
       - run: xcodebuild -version
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         id: app
         with:
           path: build/ios/iphonesimulator/Runner.app
@@ -146,6 +154,11 @@ jobs:
       - name: Build
         if: steps.app.outputs.cache-hit != 'true'
         run: flutter build ios --simulator --debug --build-name=$BUILD_NAME
+      - uses: actions/cache/save@v4
+        if: steps.app.outputs.cache-hit != 'true'
+        with:
+          path: build/ios/iphonesimulator/Runner.app
+          key: ${{ steps.app.outputs.cache-primary-key }}
       - name: Install Maestro
         run: |
           curl -fsSL https://get.maestro.mobile.dev | bash
