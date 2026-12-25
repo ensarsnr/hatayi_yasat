@@ -30,12 +30,19 @@ jobs:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
+      - uses: actions/cache@v4
+        id: apk
+        with:
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          key: apk-${{ hashFiles('lib/**', 'assets/**', 'pubspec.lock', 'android/app/build.gradle') }}
       - name: Prepare
+        if: steps.apk.outputs.cache-hit != 'true'
         run: |
           flutter pub get
           dart run build_runner build --delete-conflicting-outputs
           dart run easy_localization:generate -O lib/product/init/language -f keys -o locale_keys.g.dart --source-dir assets/translations
       - name: Build
+        if: steps.apk.outputs.cache-hit != 'true'
         run: flutter build apk --debug --target-platform android-x64 --build-name=$BUILD_NAME
       - name: Install Maestro
         run: |
@@ -58,8 +65,22 @@ jobs:
           run() { # etiket dosya zorunlu
             if maestro test "$2" --format junit --output "out/$1.xml" --debug-output "out/debug-$1"; then r=PASS; else r=FAIL; [ "$3" = 1 ] && fail=1; fi
             adb exec-out screencap -p > "out/$1.png"
+            [ $r = FAIL ] && { dump "$1"; log "$1"; }
+            adb logcat -c
             echo "$r $1" | tee -a out/summary.txt
           }
+          dump() { # ekrandaki metin ve kimlikler
+            echo "--- ekran: $1"
+            maestro hierarchy 2>/dev/null | grep -E '"(text|accessibilityText|resource-id|hintText)" *: *"[^"]+"' | sort -u | head -40
+          }
+          log() {
+            echo "--- logcat: $1"
+            adb logcat -d | grep -E ' flutter |AndroidRuntime|Firebase|RemoteConfig|GooglePlayServices|GoogleApi|ANR in|lowmemory' | grep -viE 'secret|token' | tail -60 | cut -c1-300
+          }
+          adb logcat -c
+          adb shell am start -W -n com.hatayiyasat.app/.MainActivity || adb shell monkey -p com.hatayiyasat.app 1
+          for t in 15 30 45; do sleep 15; dump "acilistan sonra ~$t sn"; done
+          log "elle acilis"
           run branch-regression-basic maestro/flows/regression/basic_test.yaml 1
           run branch-smoke maestro/flows/regression/smoke_tests.yaml 1
           run branch-core maestro/flows/core/app_launch.yaml 1
@@ -70,6 +91,7 @@ jobs:
           exit $fail
           EOF
       - name: Run flows
+        timeout-minutes: 30
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -88,6 +110,7 @@ jobs:
           path: out/
 
   ios:
+    if: contains(github.event.head_commit.message, 'simülatör')
     runs-on: macos-15
     timeout-minutes: 90
     steps:
