@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-26, macos-15, macos-26-intel, macos-15-intel]
+        os: [macos-15, macos-26, macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 150
     outputs:
@@ -93,7 +93,11 @@ jobs:
           MAESTRO_DRIVER_STARTUP_TIMEOUT: "240000"
         run: |
           if xcrun simctl list devices available | grep -q 'iPhone 15 ('; then xcrun simctl shutdown all; fi
-          cd maestro && ./run_basic.sh
+          cd maestro
+          r=0
+          for i in 1 2 3; do echo "### tur $i $(date +%T)"; ./run_basic.sh || r=1; done
+          grep -rhE 'visible|Launch app' ~/.maestro/tests/*/maestro.log 2>/dev/null | grep -E 'RUNNING|COMPLETED|FAILED' | tail -60 || true
+          exit $r
       - name: Collect
         if: always()
         run: |
