@@ -122,8 +122,12 @@ jobs:
 
   ios:
     if: contains(github.event.head_commit.message, 'simülatör')
-    runs-on: macos-15
-    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -145,7 +149,7 @@ jobs:
         id: app
         with:
           path: build/ios/iphonesimulator/Runner.app
-          key: ios-${{ hashFiles('lib/**', 'assets/**', 'pubspec.lock', 'ios/Runner.xcodeproj/project.pbxproj') }}
+          key: ios-${{ matrix.os }}-${{ hashFiles('lib/**', 'assets/**', 'pubspec.lock', 'ios/Runner.xcodeproj/project.pbxproj') }}
       - name: Prepare
         if: steps.app.outputs.cache-hit != 'true'
         run: |
@@ -188,7 +192,9 @@ jobs:
         if: always()
         env:
           MAESTRO_DRIVER_STARTUP_TIMEOUT: "240000"
-        run: cd maestro && ./run_basic.sh
+        run: |
+          if xcrun simctl list devices available | grep -q 'iPhone 15 ('; then xcrun simctl shutdown all; fi
+          cd maestro && ./run_basic.sh
       - name: Collect
         if: always()
         run: |
@@ -200,5 +206,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: maestro-ios
+          name: maestro-ios-${{ matrix.os }}
           path: out/
