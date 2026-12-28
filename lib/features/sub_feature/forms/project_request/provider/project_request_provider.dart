@@ -66,6 +66,7 @@ final class ProjectRequestProvider extends _$ProjectRequestProvider
   }
 
   bool _failed(String reason) {
+    if (ref.mounted) state = state.copyWith(isSendingRequest: false);
     analyticsService.logEvent(
       AnalyticsEvent.formError,
       parameters: {

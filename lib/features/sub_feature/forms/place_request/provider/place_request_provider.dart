@@ -84,6 +84,7 @@ final class PlaceRequestProvider extends _$PlaceRequestProvider
   }
 
   bool _failed(String reason) {
+    if (ref.mounted) state = state.copyWith(isSendingRequest: false);
     analyticsService.logEvent(
       AnalyticsEvent.formError,
       parameters: {

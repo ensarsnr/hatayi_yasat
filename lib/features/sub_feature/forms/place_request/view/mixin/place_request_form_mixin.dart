@@ -175,7 +175,13 @@ mixin PlaceRequestFormMixin
   }
 
   Future<void> dataSendingComplete({required bool isOkay}) async {
-    if (!isOkay) return;
+    if (!isOkay) {
+      if (!mounted) return;
+      appProvider.showSnackbarMessage(
+        LocaleKeys.message_somethingWentWrong.tr(),
+      );
+      return;
+    }
     clear();
     await GeneralFormSuccessDialog.show(
       context,
